@@ -15,6 +15,7 @@ from app.models.transcriber_model import TranscriptResult, TranscriptSegment
 from app.utils.path_helper import get_data_dir
 from app.utils.url_parser import extract_video_id
 from app.services.cookie_manager import CookieConfigManager
+from app.services.proxy_config_manager import ProxyConfigManager
 from app.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -31,6 +32,10 @@ class BilibiliDownloader(Downloader, ABC):
         self._cookie_mgr = CookieConfigManager()
         self._cookie = self._cookie_mgr.get('bilibili')
         self._cookiefile = self._write_netscape_cookie_file()
+        # 保险：确保 B 站域名直连（NO_PROXY）生效。正常由 main.py 启动时
+        # apply_to_env 设置；这里兜底测试/脚本等绕过 lifespan 的入口。
+        # B 站 CDN 走代理会被掐流，见 proxy_config_manager.BYPASS_DOMAINS 注释。
+        ProxyConfigManager.ensure_no_proxy()
 
     def _write_netscape_cookie_file(self) -> Optional[str]:
         """将 Cookie 写入 Netscape 格式临时文件，返回文件路径（供 yt-dlp cookiefile 使用）"""

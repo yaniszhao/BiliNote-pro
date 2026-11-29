@@ -18,11 +18,17 @@ PROXY_ENV_KEYS = (
     "http_proxy", "https_proxy", "all_proxy",
 )
 
+NO_PROXY_ENV_KEYS = ("NO_PROXY", "no_proxy")
+
 
 class TestApplyToEnv(unittest.TestCase):
     def setUp(self):
-        self._saved = {k: os.environ.get(k) for k in PROXY_ENV_KEYS}
+        self._saved = {
+            k: os.environ.get(k) for k in (PROXY_ENV_KEYS + NO_PROXY_ENV_KEYS)
+        }
         for k in PROXY_ENV_KEYS:
+            os.environ.pop(k, None)
+        for k in NO_PROXY_ENV_KEYS:
             os.environ.pop(k, None)
         self._tmp = tempfile.TemporaryDirectory()
         self.cfg_path = os.path.join(self._tmp.name, "proxy.json")
@@ -58,6 +64,37 @@ class TestApplyToEnv(unittest.TestCase):
         returned = mgr.apply_to_env()
         self.assertEqual(returned, "http://10.0.0.1:1080")
         self.assertEqual(os.environ.get("https_proxy"), "http://10.0.0.1:1080")
+
+    def test_no_proxy_written_even_without_proxy(self):
+        # B 站直连策略必须无条件生效：即使没有代理可导出，NO_PROXY 也要写，
+        # 否则 shell 里自带的 HTTP_PROXY 仍会把 B 站流量送进代理
+        mgr = ProxyConfigManager(filepath=self.cfg_path)
+        returned = mgr.apply_to_env()
+        self.assertIsNone(returned)
+        value = os.environ.get("NO_PROXY")
+        self.assertIsNotNone(value)
+        for domain in (".bilibili.com", ".bilivideo.com", "b23.tv"):
+            self.assertIn(domain, value)
+        # 大小写都写（有的库只认其一）
+        self.assertEqual(os.environ.get("no_proxy"), value)
+
+    def test_no_proxy_merged_with_existing(self):
+        # 用户自己配的 NO_PROXY 不能被抹掉，只能合并
+        os.environ["NO_PROXY"] = "internal.company,localhost"
+        mgr = ProxyConfigManager(filepath=self.cfg_path)
+        mgr.apply_to_env()
+        value = os.environ.get("NO_PROXY")
+        self.assertIn("internal.company", value)
+        self.assertIn("localhost", value)
+        self.assertIn(".bilibili.com", value)
+
+    def test_no_proxy_idempotent(self):
+        # 重复调用不产生重复条目
+        mgr = ProxyConfigManager(filepath=self.cfg_path)
+        mgr.apply_to_env()
+        mgr.apply_to_env()
+        value = os.environ.get("NO_PROXY")
+        self.assertEqual(value.count(".bilibili.com"), 1)
 
 
 if __name__ == "__main__":

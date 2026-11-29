@@ -20,6 +20,7 @@ import requests
 
 from app.models.transcriber_model import TranscriptResult, TranscriptSegment
 from app.services.cookie_manager import CookieConfigManager
+from app.services.proxy_config_manager import ProxyConfigManager
 from app.utils.logger import get_logger
 from app.utils.url_parser import extract_video_id, extract_bilibili_p_number, resolve_bilibili_short_url
 
@@ -36,6 +37,9 @@ class BilibiliSubtitleFetcher:
 
     def __init__(self):
         self._cookie = CookieConfigManager().get("bilibili") or ""
+        # 保险：确保 NO_PROXY 一定生效（正常由 main.py 启动时 apply_to_env 设置，
+        # 但测试/其他入口可能绕过 lifespan）。幂等，重复调用无害。
+        ProxyConfigManager.ensure_no_proxy()
 
     def _headers(self) -> dict:
         h = {
