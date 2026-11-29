@@ -20,10 +20,24 @@ QUALITY_MAP = {
 # upos-sz-mirror*.bilivideo.com 读超时）都会让整个笔记任务直接失败。
 #
 # 这里的值偏保守：笔记任务是用户在前台等的，重试太多不如早点失败让用户重来。
+#
+# retry_sleep_functions：yt-dlp Python API 默认的重试间隔是 None（0 秒立即重试），
+# 4 次请求会在 2 秒内全部打光，对瞬时 503/超时毫无缓冲。这里给 http/fragment/
+# extractor 三类重试各配指数退避：1s, 2s, 4s（封顶 8s）。
+def _retry_sleep(base: float, limit: float):
+    """yt-dlp 要求的签名：入参 n 从 0 开始，返回本次重试前要睡的秒数。"""
+    return lambda n: min(base * (2 ** n), limit)
+
+
 YDL_RETRY_OPTS = {
     "retries": 3,
     "fragment_retries": 3,
     "socket_timeout": 30,
+    "retry_sleep_functions": {
+        "http": _retry_sleep(1, 8),
+        "fragment": _retry_sleep(1, 8),
+        "extractor": _retry_sleep(1, 8),
+    },
 }
 
 

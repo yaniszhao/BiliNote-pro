@@ -34,7 +34,7 @@ from app.transcriber.transcriber_provider import get_transcriber, _transcribers
 from app.utils.note_helper import replace_content_markers, prepend_source_link
 from app.utils.screenshot_marker import extract_screenshot_timestamps
 from app.utils.status_code import StatusCode
-from app.utils.video_helper import generate_screenshot
+from app.utils.video_helper import generate_screenshot, extract_audio_from_local_video
 from app.utils.video_reader import VideoReader
 from app.utils.logger import get_logger
 
@@ -477,6 +477,25 @@ class NoteGenerator:
             return audio
         except Exception as exc:
             logger.error(f"音频下载失败：{exc}")
+            # 兜底：视频已下载到本地（截图/视频理解场景）时，直接从视频抽音轨，
+            # 不再重试网络下载。瞬时 503（代理抖动 / CDN 风控）重试大概率还是失败，
+            # 而本地抽轨完全离线，成本几乎为零。
+            if self.video_path and Path(self.video_path).exists():
+                logger.info(f"尝试从本地视频抽音轨兜底: {self.video_path}")
+                try:
+                    audio = extract_audio_from_local_video(
+                        video_path=str(self.video_path),
+                        output_dir=output_path,
+                        platform=platform,
+                    )
+                    audio_cache_file.write_text(
+                        json.dumps(asdict(audio), ensure_ascii=False, indent=2),
+                        encoding="utf-8",
+                    )
+                    logger.info(f"本地抽音轨兜底成功 ({audio_cache_file})")
+                    return audio
+                except Exception as fallback_exc:
+                    logger.error(f"本地抽音轨兜底也失败：{fallback_exc}")
             self._handle_exception(task_id, exc)
             raise
 
